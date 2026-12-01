@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -71,6 +72,36 @@ class GuardTest(unittest.TestCase):
         finally:
             os.remove(C.lfg_path("config.json"))
         self.assertIsNotNone(bash("git commit -m x"))
+
+    def test_a_comment_does_not_hide_the_next_line(self):
+        for cmd in ("# note\ngit push origin main", "echo hi # note\ngit push origin main"):
+            self.assertIsNotNone(bash(cmd), cmd)
+        for cmd in ('echo "a # b"', "echo a#b", "git status # fine"):
+            self.assertIsNone(bash(cmd), cmd)
+
+    def test_reads_a_script_before_it_runs(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+
+        def write(name, text, mode=0o755):
+            p = os.path.join(d, name)
+            with open(p, "w") as f:
+                f.write(text)
+            os.chmod(p, mode)
+            return p
+
+        bad = write("bad.sh", "echo hi\ngit push origin main\n")
+        good = write("good.sh", "#!/bin/bash\necho hi\ngit status\n")
+        bad_py = write("bad.py", "import subprocess\nsubprocess.run('git push', shell=True)\n")
+        bad_env = write("bad_env", "#!/usr/bin/env bash\ngcloud run jobs execute x --region r\n")
+        loop = write("loop.sh", "bash %s\n" % os.path.join(d, "loop.sh"))
+        for cmd in ("bash %s" % bad, "sh -e %s" % bad, "source %s" % bad, ". %s" % bad, bad,
+                    "cd %s && ./bad.sh" % d, "python3 %s" % bad_py, bad_env,
+                    "bash %s" % os.path.join(d, "not-written-yet.sh")):
+            self.assertIsNotNone(bash(cmd), cmd)
+        for cmd in ("bash %s" % good, good, "bash %s" % loop, "bash -c 'echo hi'", "python3 -c 'print(1)'",
+                    "python3 -m json.tool", "python3 -W ignore -c 'print(1)'", "/bin/ls %s" % d):
+            self.assertIsNone(bash(cmd), cmd)
 
     def test_allows_read_only_git(self):
         for cmd in ("git status", "git diff --stat", "git log -5", "git reset -- app.py"):

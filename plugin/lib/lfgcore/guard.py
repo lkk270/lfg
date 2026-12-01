@@ -301,8 +301,14 @@ def _inline_code(name, argv):
 def _newlines_to_separators(cmd):
     """A newline outside quotes ends a command, just like `;` (shlex would otherwise read `echo hi<newline>git push`
     as one command with arguments). Newlines inside quotes stay text."""
-    out, quote, esc = [], None, False
+    # A `#` that starts a word outside quotes is a comment to the end of its line, and is dropped here: left in, it
+    # would swallow every command after it once the newlines are gone.
+    out, quote, esc, comment = [], None, False, False
     for ch in cmd:
+        if comment:
+            if ch != "\n":
+                continue
+            comment = False
         if esc:
             esc = False
         elif ch == "\\" and quote != "'":
@@ -311,6 +317,9 @@ def _newlines_to_separators(cmd):
             quote = None if ch == quote else quote
         elif ch in ("'", '"'):
             quote = ch
+        elif ch == "#" and (not out or out[-1] in " \t;|&()"):
+            comment = True
+            continue
         elif ch == "\n":
             out.append(" ; ")
             continue
@@ -998,6 +1007,81 @@ def _read_sql_file(path):
         return None
 
 
+SCRIPT_MAX_BYTES = 1_000_000
+SHEBANG_RX = re.compile(r"^#!\s*(?:\S*/env\s+(?:-\S+\s+)*)?\S*?([A-Za-z]+[\d.]*)\b")
+
+
+def _script_path(base, argv):
+    """The local file a command would run as a program, or None. `bash x.sh`, `source x`, `. x`, `python3 x.py`,
+    `node x.mjs`, and `./x` or `/abs/x` run as the command itself. `bash -c` and `python3 -c` are inline code,
+    judged elsewhere."""
+    if base in ("source", ".") and argv[1:]:
+        return argv[1]
+    if base in INTERPRETERS:
+        inline = INLINE_FLAGS.get(base, ()) + (("-c", "-lc", "-ic", "-ec") if base in SHELLS else ())
+        for j, a in enumerate(argv[1:], 1):
+            if a in inline or a in ("-m", "-"):
+                return None  # inline code, a module by name, or stdin: not a file here
+            if not a.startswith("-"):
+                return a
+        return None
+    if "/" in argv[0]:
+        return argv[0]
+    return None
+
+
+def _script_text(path):
+    """(text, None) for a readable text script, (None, why) when LFG cannot judge it, or (None, None) for a
+    compiled binary, which has no commands inside to read."""
+    p = os.path.expanduser(path)
+    if not os.path.isabs(p):
+        p = os.path.join(_CTX["cwd"] or os.getcwd(), p)
+    if is_secret_path(p):
+        return None, None  # the secret-file rule already judged this token
+    try:
+        if os.path.getsize(p) > SCRIPT_MAX_BYTES:
+            return None, "the script %s is too big for LFG to read" % path
+        with open(p, "rb") as f:
+            raw = f.read()
+    except FileNotFoundError:
+        return None, ("LFG cannot read %s, so it cannot see what the script runs. Write the file first, then run "
+                      "it in a separate command" % path)
+    except OSError:
+        return None, "LFG cannot read the script %s" % path
+    if b"\0" in raw[:4096]:
+        return None, None
+    return raw.decode("utf-8", errors="replace"), None
+
+
+def _script(base, argv, depth):
+    """Judge the commands inside a local script before it runs, as if they were typed: otherwise wrapping a blocked
+    command in a file gets it past every rule."""
+    path = _script_path(base, argv)
+    if not path:
+        return
+    name = os.path.basename(path)
+    if base in INTERPRETERS and "/" not in path and "." not in name:
+        return  # a flag's value such as `python3 -W ignore x.py`, not a file name
+    seen = _CTX.setdefault("scripts", set())
+    key = os.path.abspath(os.path.join(_CTX["cwd"] or os.getcwd(), os.path.expanduser(path)))
+    if key in seen:
+        return  # a script that runs itself was already judged
+    seen.add(key)
+    text, why = _script_text(path)
+    if why:
+        _block("15", why)
+    if text is None:
+        return
+    m = SHEBANG_RX.match(text)
+    # no shebang: an interpreter named on the command line runs it; a file run by path runs as a shell script
+    lang = m.group(1).lower() if m else (base if base in INTERPRETERS and base not in SHELLS else "")
+    lang = re.sub(r"[\d.]+$", "", lang)
+    if base in ("source", ".") or base in SHELLS or lang in SHELLS or lang == "":
+        analyze_bash(text, depth + 1)
+    else:
+        analyze_code(text, lang)
+
+
 def _outside_verdict(kind, why, base, argv):
     """Reads pass. A secret read is rule 5; a write is rule 11 for SQL and rule 15 for everything else."""
     if kind == outside.READ:
@@ -1175,6 +1259,7 @@ def analyze_bash(cmd, depth=0):
             analyze_bash(argv[2], depth + 1)
         if base in ("eval",):
             analyze_bash(" ".join(argv[1:]), depth + 1)
+        _script(base, argv, depth)
         if base == "git":
             _git(argv, envs, cmd)
         elif base == "gh":
@@ -1345,7 +1430,7 @@ def _check(tool_name, tool_input, prefs, cwd):
     values = prefs or {}
     saved = dict(_CTX)
     _CTX.update(values=values, cwd=cwd, loose=frozenset(r for r in RULES if values.get("rule_" + r) == "ask"),
-                acts=bool(values) and _prefs_on(), asks=[])
+                acts=bool(values) and _prefs_on(), asks=[], scripts=set())
     try:
         if tool_name in FILE_TOOLS:
             p = ti.get("file_path") or ti.get("notebook_path") or ti.get("path") or ""
