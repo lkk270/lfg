@@ -1019,7 +1019,7 @@ def _script_path(base, argv):
         return argv[1]
     if base in INTERPRETERS:
         inline = INLINE_FLAGS.get(base, ()) + (("-c", "-lc", "-ic", "-ec") if base in SHELLS else ())
-        for j, a in enumerate(argv[1:], 1):
+        for a in argv[1:]:
             if a in inline or a in ("-m", "-"):
                 return None  # inline code, a module by name, or stdin: not a file here
             if not a.startswith("-"):
