@@ -41,5 +41,7 @@ holds the PR back is a finding or a question that costs points, never a deductio
 ## Comments
 
 The `body` of a finding is what the author reads on GitHub. Write it to them: what is wrong, where, what happens
-because of it, and the fix in one or two sentences. Plain words, no severity labels, no "I think" padding. Prefix
-nitpicks with `nit:`.
+because of it, and the fix in one or two sentences. Plain words, no "I think" padding. Don't write the severity in
+the body: LFG puts it on the first line when the comment is posted (**Blocker**, **Major**, **Minor** or **Nitpick**),
+from the finding's `severity`. Never `@`-mention a review bot or AI agent (CodeRabbit, Devin, SonarQube, Copilot and
+the like): it wakes them up. LFG takes the `@` off their handles when posting; name them without it.

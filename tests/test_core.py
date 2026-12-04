@@ -6484,10 +6484,39 @@ class ReviewTest(unittest.TestCase):
         R.mark("o/r", 7, ["1.4"], status="drop")
         R.mark("o/r", 7, ["1.1"], body="Edited by the reviewer.")
         plan = R.plan_post(R.load("o/r", 7), "request-changes", body="Two things.", lines={"app.py": {1, 2, 3}})
-        self.assertEqual([(c["id"], c["body"]) for c in plan["comments"]], [("1.1", "Edited by the reviewer.")])
+        self.assertEqual([(c["id"], c["body"]) for c in plan["comments"]],
+                         [("1.1", "**Major**\n\nEdited by the reviewer.")])
         self.assertEqual(plan["in_body"], ["1.2", "1.3"])
-        self.assertTrue(plan["body"].startswith("Two things.\n\n`app.py:99`: "))
+        self.assertTrue(plan["body"].startswith("Two things.\n\n`app.py:99`: **Major**\n\n"))
         self.assertEqual((plan["event"], plan["commit_id"]), ("REQUEST_CHANGES", "a" * 40))
+
+    def test_posted_comments_start_with_the_findings_severity(self):
+        R.save("o/r", 7, {"findings": [self.finding(severity="blocker"), self.finding(severity="minor"),
+                                       self.finding(severity="nitpick", body="nit: rename this."),
+                                       self.finding(severity="note", body="Worth knowing."),
+                                       self.finding(severity="major", body="**Major**\n\nAlready labelled."),
+                                       self.finding(severity="major", file=None, line=None, body="General.")]},
+               meta=self.META)
+        R.mark("o/r", 7, ["1.1", "1.2", "1.3", "1.4", "1.5", "1.6"], status="keep")
+        rec = R.load("o/r", 7)  # the label follows the severity at posting time, so an edited one is what's said
+        R.find(rec, "1.2")["severity"] = "major"
+        R.store(rec)
+        plan = R.plan_post(R.load("o/r", 7), "comment", lines={"app.py": {3}})
+        self.assertEqual([c["body"].split("\n")[0] for c in plan["comments"]],
+                         ["**Blocker**", "**Major**", "**Nitpick**", "Worth knowing.", "**Major**"])
+        self.assertEqual(plan["comments"][2]["body"], "**Nitpick**\n\nrename this.")
+        self.assertEqual(plan["comments"][4]["body"], "**Major**\n\nAlready labelled.")
+        self.assertEqual(plan["body"], "**Major**\n\nGeneral.")
+
+    def test_posted_comments_never_tag_a_review_bot(self):
+        body = "@coderabbitai please look, @devin-ai-integration[bot] and @SonarQube too; ask @alice. a@b.com"
+        self.assertEqual(C.no_bot_mentions(body),
+                         "coderabbitai please look, devin-ai-integration[bot] and SonarQube too; ask @alice. a@b.com")
+        R.save("o/r", 7, {"findings": [self.finding(body="@coderabbitai already flagged this.")]}, meta=self.META)
+        R.mark("o/r", 7, ["1.1"], status="keep")
+        plan = R.plan_post(R.load("o/r", 7), "comment", body="cc @coderabbitai", lines={"app.py": {3}})
+        self.assertEqual(plan["comments"][0]["body"], "**Major**\n\ncoderabbitai already flagged this.")
+        self.assertEqual(plan["body"], "cc coderabbitai")
 
     def test_posted_findings_cannot_be_dropped_or_edited(self):
         R.save("o/r", 7, {"findings": [self.finding()]}, meta=self.META)
