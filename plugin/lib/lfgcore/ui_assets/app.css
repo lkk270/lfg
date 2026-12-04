@@ -583,6 +583,8 @@ input.wide { width: 100%; }
 .tabs.pr-passes { margin-top: 18px; }
 .pr-pass-body { border-left: 3px solid var(--line); padding-left: 14px; margin-top: 8px; }
 .pref-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; }
+/* A card's title takes its own line and the tags wrap under it; as a shrinkable flex item beside the tags it got ~2 words per line. */
+.pref-grid .box > .row > .grow { flex: 1 1 100%; }
 .pref.changed { outline: 2px solid var(--yellow); }
 .seg { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
 .seg label { border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 13.5px; }

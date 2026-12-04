@@ -4,7 +4,8 @@
       "Posted review comments start with their severity (Blocker, Major, Minor or Nitpick), taken from the finding"
     ],
     "Fixed": [
-      "Posting never @-mentions a review bot or AI agent (CodeRabbit, Devin, SonarQube, Copilot...), so it no longer wakes them up"
+      "Posting never @-mentions a review bot or AI agent (CodeRabbit, Devin, SonarQube, Copilot...), so it no longer wakes them up",
+      "The Corrections page shows each correction's text across the card instead of two words per line"
     ]
   },
   "whats_new": [
