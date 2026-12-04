@@ -604,6 +604,24 @@ def mark(repo, number, ids, status=None, body=None):
 
 # ---------------------------------------------------------------- posting (user-only: the guard blocks agents)
 
+LABELS = {"blocker": "Blocker", "major": "Major", "minor": "Minor", "nitpick": "Nitpick"}
+
+
+def labelled(f):
+    """A finding's comment as GitHub gets it: its severity in bold as the first line ("**Major**"), so the author
+    sees how serious it is. Built from the finding's severity when posting, so an edited severity is what's said.
+    A note has no label. A leading "nit:" is dropped, the label says it."""
+    body = C.no_bot_mentions(f["body"]).strip()
+    label = LABELS.get(f["severity"])
+    if not label:
+        return body
+    if label == "Nitpick":
+        body = re.sub(r"^(nit(pick)?)\s*:\s*", "", body, flags=re.I)
+    if re.match(r"^\**%s\b" % label, body, re.I):
+        return body
+    return "**%s**\n\n%s" % (label, body)
+
+
 def plan_post(rec, event, body="", lines=None):
     """What `post` would send: kept, unposted findings of the latest pass. Findings whose line GitHub can't take a
     comment on (outside the diff, or no line) go into the review body with their file:line instead."""
@@ -621,13 +639,13 @@ def plan_post(rec, event, body="", lines=None):
     inline, general = [], []
     for f in kept:
         if f["file"] and f["line"] and f["line"] in lines.get(f["file"], ()):
-            inline.append({"id": f["id"], "path": f["file"], "line": f["line"], "side": "RIGHT", "body": f["body"]})
+            inline.append({"id": f["id"], "path": f["file"], "line": f["line"], "side": "RIGHT", "body": labelled(f)})
         else:
             general.append(f)
-    parts = [body.strip()] if body.strip() else []
+    parts = [C.no_bot_mentions(body).strip()] if body.strip() else []
     for f in general:
         where = "`%s%s`: " % (f["file"], ":%d" % f["line"] if f["line"] else "") if f["file"] else ""
-        parts.append(where + f["body"])
+        parts.append(where + labelled(f))
     if event == "request-changes" and not inline and not parts:
         raise ReviewError("request changes needs at least one kept finding or a body")
     return {"pass": p["n"], "event": EVENTS[event], "commit_id": p["head_sha"], "body": "\n\n".join(parts),
@@ -1752,7 +1770,7 @@ def ask_author(repo, number, n, qid, text=None, lines=None):
     p, qq = _question(rec, n, qid)
     if qq.get("asked"):
         raise ReviewError("already asked on GitHub: %s" % qq["asked"].get("url"))
-    body = _text(text if str(text or "").strip() else qq["ask"], "question", 4000)
+    body = C.no_bot_mentions(_text(text if str(text or "").strip() else qq["ask"], "question", 4000))
     if qq.get("file") and qq.get("line") and lines is None:
         lines = diff_lines(repo, rec["base"], p["head_sha"])
     if qq.get("file") and qq.get("line") and qq["line"] in (lines or {}).get(qq["file"], ()):
@@ -2065,7 +2083,7 @@ def post_reply(repo, number, fid, body=None):
     rb = f.get("raised_by")
     if not rb:
         raise ReviewError("%s isn't someone else's comment" % fid)
-    text = _text(body if body is not None else f.get("reply"), "reply", 4000).strip()
+    text = C.no_bot_mentions(_text(body if body is not None else f.get("reply"), "reply", 4000)).strip()
     if not text:
         raise ReviewError("the reply is empty")
     if rb.get("kind") == "inline" and rb.get("comment_id"):

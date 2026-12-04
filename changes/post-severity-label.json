@@ -1,0 +1,17 @@
+{
+  "changelog": {
+    "Changed": [
+      "Posted review comments start with their severity (Blocker, Major, Minor or Nitpick), taken from the finding"
+    ],
+    "Fixed": [
+      "Posting never @-mentions a review bot or AI agent (CodeRabbit, Devin, SonarQube, Copilot...), so it no longer wakes them up"
+    ]
+  },
+  "whats_new": [
+    {
+      "title": "Severity on every comment",
+      "text": "Comments you post to GitHub now say Blocker, Major, Minor or Nitpick on their first line, matching the finding. LFG also never tags review bots like CodeRabbit.",
+      "page": "prs"
+    }
+  ]
+}

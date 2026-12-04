@@ -126,6 +126,18 @@ def write_text(path, text, mode=0o600):
         f.write(text)
 
 
+# Review bots and AI agents that act when @-mentioned in a PR comment, so a comment from LFG must never tag them.
+_BOT_MENTION = re.compile(
+    r"(?<![\w`])@((?:[\w-]*(?:coderabbit|devin|sonar|copilot|greptile|codex|gemini|qodo|sourcery|ellipsis|cursor|"
+    r"bugbot|codeant|claude|dependabot|renovate)[\w-]*|[\w-]+\[bot\]))(?![\w-])", re.I)
+
+
+def no_bot_mentions(text):
+    """Text for GitHub with the @ taken off any review bot's or AI agent's handle ("@coderabbitai" -> "coderabbitai"),
+    so posting never wakes one up. People's @handles are left alone."""
+    return _BOT_MENTION.sub(r"\1", str(text or ""))
+
+
 def now_iso():
     return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
 

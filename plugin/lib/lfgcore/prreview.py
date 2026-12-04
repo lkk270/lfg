@@ -622,7 +622,7 @@ def _flag(c):
     """A comment's severity as its first line, the way review bots and people write it: "**Major**", a blank line,
     then the comment. Left alone when the body already starts with it."""
     label = SEVERITY.get(str(c.get("severity") or "").strip().lower())
-    body = str(c.get("body") or "").strip()
+    body = C.no_bot_mentions(c.get("body")).strip()
     if not label or re.match(r"^\**%s\b" % label, body, re.I):
         return body
     return "**%s**\n\n%s" % (label, body)
@@ -643,7 +643,7 @@ def outgoing(rid, n):
             inline.append({"path": c["path"], "line": c["line"], "side": "RIGHT", "body": _flag(c)})
         else:
             loose.append(c)
-    body = (d.get("summary") or "").strip()
+    body = C.no_bot_mentions(d.get("summary")).strip()
     rated = [r for r in d.get("ratings") or [] if r.get("mine")]
     if d.get("include_ratings") and rated:
         body += "\n\n| Area | Rating |\n|---|---|\n" + "\n".join("| %s | %d/5 |" % (r["area"], r["mine"])
@@ -1137,7 +1137,7 @@ def replies_out(rid, n):
                                                                           _title(t.get("body"))[:200])
             out.append({"id": i, "kind": t["kind"], "decision": t["decision"], "author": t.get("author"),
                         "path": t.get("path"), "line": t.get("line"), "reply_to": t.get("reply_to"),
-                        "body": quote + t["reply"].strip()})
+                        "body": C.no_bot_mentions(quote + t["reply"].strip())})
     return {"replies": out}
 
 
