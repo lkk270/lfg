@@ -4,6 +4,17 @@ All notable changes to LFG. The version lives in `plugin/.claude-plugin/plugin.j
 
 ## Unreleased
 
+## 0.10.1 (2026-12-07)
+
+### Changed
+- Posted review comments start with their severity (Blocker, Major, Minor or Nitpick), taken from the finding
+- Reviews re-check settled decisions that cut scope ("only these 16 settings") against the ticket, smoke test or mock-up on a first review, instead of never raising them again.
+- The guard reads a script before letting it run, and a comment can no longer hide the next line of a command.
+
+### Fixed
+- Posting never @-mentions a review bot or AI agent (CodeRabbit, Devin, SonarQube, Copilot...), so it no longer wakes them up
+- The Corrections page shows each correction's text across the card instead of two words per line
+
 ## 0.10.0 (2026-11-23)
 
 ### Added

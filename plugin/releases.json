@@ -2,6 +2,22 @@
   "_about": "What's new in each LFG release, said to the user: the walkthrough the dashboard shows once after an update, Help → What's new, and the lines `lfg setup` prints. Each item is one step of the walkthrough: page and sel (optional) say which page to open and what to light up on it. Newest release first. CHANGELOG.md keeps the detailed record.",
   "releases": [
     {
+      "version": "0.10.1",
+      "title": "Severity on comments, no bot tags",
+      "items": [
+        {
+          "title": "Severity on every comment",
+          "text": "Comments you post to GitHub now say Blocker, Major, Minor or Nitpick on their first line, matching the finding. LFG also never tags review bots like CodeRabbit.",
+          "page": "prs"
+        },
+        {
+          "title": "Scope cuts get re-checked",
+          "text": "A decision that left something out stays settled on re-reviews, but a first review checks it against the ticket and smoke test, flags it when they disagree, and lists the rest under Known scope cuts.",
+          "page": "prs"
+        }
+      ]
+    },
+    {
       "version": "0.10.0",
       "title": "Studio notes and checklist, download reviews",
       "items": [
