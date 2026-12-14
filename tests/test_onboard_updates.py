@@ -1,6 +1,7 @@
 """Unit tests for onboarding, updates, and related CLI commands.
 Tests run with LFG_HOME pointed at a temp dir. Stdlib only."""
 import json
+import shutil
 import os
 import subprocess
 import sys
@@ -455,7 +456,6 @@ class UIApiTest(unittest.TestCase):
         self.assertEqual(len(result["pages"]), len(OB.NAV_ORDER))
 
 
-import shutil  # noqa: E402
 
 if __name__ == "__main__":
     unittest.main()
@@ -747,3 +747,4 @@ class GitHubStarTest(unittest.TestCase):
             self.assertIsNone(self.G.ask_once(inp=lambda q: "y", out=lambda *a: None))
             self.assertFalse(self.G.star()["starred"])
         self.assertEqual(self.puts(), [])
+

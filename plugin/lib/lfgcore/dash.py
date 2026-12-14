@@ -576,6 +576,9 @@ def run_detail(rid, run):
         summary = _for_repo(summary, tl, d, rid)
         ready = {}  # its checks ran in the owner's repo, on the owner's code
     summary["current"] = owner == rid and run in _current_runs(rid)
+    if summary.get("fix") is not None:  # a PR fix run: the Claude Code session it ran in
+        from . import prreview as PR
+        summary["session"] = PR.run_session(d)
     meta = C.read_json(os.path.join(d, "run.json"), {}) or {}
     wts = [{"path": w.get("path"), "branch": w.get("branch") or "", "here": os.path.isdir(w.get("path") or "")}
            for w in meta.get("worktrees") or [] if isinstance(w, dict) and w.get("path")]
