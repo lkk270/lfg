@@ -4,6 +4,14 @@ All notable changes to LFG. The version lives in `plugin/.claude-plugin/plugin.j
 
 ## Unreleased
 
+## 0.12.0 (2026-12-14)
+
+### Added
+- Backup and restore: Settings → Backup and restore, `lfg backup` and `lfg restore`. One zip on this Mac with PR reviews, dev-graph and second-brain (as data), each repo's .lfg folder, Studio extras, settings, usage, todos, notifications and the Claude Code sessions you pick; restore shows what it would change, merges, never deletes, finds repos by their GitHub remote and can run twice safely.
+
+### Fixed
+- The Usage page loads again: since 0.11.0 it showed "Couldn't load this page: since is not defined".
+
 ## 0.11.0 (2026-12-14)
 
 ### Added

@@ -2,6 +2,18 @@
   "_about": "What's new in each LFG release, said to the user: the walkthrough the dashboard shows once after an update, Help → What's new, and the lines `lfg setup` prints. Each item is one step of the walkthrough: page and sel (optional) say which page to open and what to light up on it. Newest release first. CHANGELOG.md keeps the detailed record.",
   "releases": [
     {
+      "version": "0.12.0",
+      "title": "Backup and restore",
+      "items": [
+        {
+          "title": "Back up LFG, or move it to a new Mac",
+          "text": "Settings now has Backup and restore. Back up saves your reviews, graphs, Studio extras, settings and the sessions you pick into one zip on this Mac. Restore shows what it would change before writing anything, and never deletes.",
+          "page": "settings/backup",
+          "sel": "#bk-box"
+        }
+      ]
+    },
+    {
       "version": "0.11.0",
       "title": "Varun's new LFG, merged in",
       "items": [
