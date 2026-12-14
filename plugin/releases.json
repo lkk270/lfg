@@ -2,6 +2,16 @@
   "_about": "What's new in each LFG release, said to the user: the walkthrough the dashboard shows once after an update, Help → What's new, and the lines `lfg setup` prints. Each item is one step of the walkthrough: page and sel (optional) say which page to open and what to light up on it. Newest release first. CHANGELOG.md keeps the detailed record.",
   "releases": [
     {
+      "version": "0.11.0",
+      "title": "Varun's new LFG, merged in",
+      "items": [
+        {
+          "title": "Varun's new LFG, merged in",
+          "text": "Upstream's Overview, Editor, Conflicts, Brain, docked terminal and command palette (⌘K) are here, alongside your Studio, PR reviews, Preferences and Usage. Drag sidebar pages to reorder them, or into More to hide them."
+        }
+      ]
+    },
+    {
       "version": "0.10.1",
       "title": "Severity on comments, no bot tags",
       "items": [
