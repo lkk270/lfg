@@ -3198,3 +3198,11 @@ body.rail .nav-n { position: absolute; top: 1px; right: 3px; margin: 0; min-widt
    whole scrolls too (.side). Half a row peeks out at the bottom so it's clear there is more. */
 #nav .nav-subs { display: flex; flex-direction: column; gap: 1px; max-height: calc(8.5 * 29px); overflow-y: auto;
   overscroll-behavior: contain; scrollbar-width: thin; flex-shrink: 0; }
+
+/* Settings → Backup and restore */
+.bk-items > li { display: block; }
+.bk-sub { margin: 2px 0 0 26px; }
+.bk-sessions { max-height: 340px; overflow: auto; margin-top: 8px; }
+.bk-clash { margin: 6px 0 4px 26px; }
+.bk-clash li { align-items: flex-start; }
+.bk-steps { margin: 6px 0 4px 18px; line-height: 1.6; }

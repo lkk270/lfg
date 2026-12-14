@@ -982,7 +982,13 @@ def usage(days=30):
     month = time.strftime("%Y-%m-%d", time.localtime(time.time() - 29 * 86400))
     per_day, per_model, unpriced, reviews = {}, {}, set(), {}
     spend = {"today": 0.0, "7d": 0.0, "30d": 0.0, "range": 0.0}  # range: all `days` asked for
-    for f in new.values():
+    entries = list(new.values())
+    # usage restored from a backup (backup.py) for sessions whose transcripts aren't on this Mac
+    arch = C.read_json(C.lfg_path("state", "usage-archive.json"), {}) or {}
+    if arch.get("v") == USAGE_V:
+        here = {f.get("session") for f in entries}
+        entries += [f for f in (arch.get("files") or {}).values() if f.get("session") not in here]
+    for f in entries:
         rv = f.get("review") or ""
         for day, models in f["days"].items():
             if day < since:

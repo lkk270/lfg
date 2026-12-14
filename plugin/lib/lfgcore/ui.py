@@ -262,6 +262,11 @@ def api(view, q):
         return S.ollama_models()
     if view == "rules":
         return S.rules()
+    if view in ("backup_plan", "backup_job", "restore_job"):  # Settings → Backup and restore
+        from . import backup as BK
+        if view == "backup_plan":
+            return dict(BK.plan_backup(), sessions=BK.session_choices(), job=BK.job("backup"))
+        return BK.job("backup" if view == "backup_job" else "restore")
     if view == "storage":
         return S.storage()
     if view == "prefs":
@@ -607,6 +612,41 @@ MAX_UPLOAD = 28_000_000  # a file dropped on a session's composer, base64 in JSO
 NO_KEY = {"/api/save/graphs_build", "/api/save/tour_done"}  # neither changes your settings
 
 
+def backup_action(what, body):
+    """Settings → Backup and restore. Backups and restores run in the background (backup.start); the page polls
+    `backup_job` / `restore_job`. A restore only writes after the page showed its preview."""
+    from . import backup as BK
+
+    def items():
+        v = body.get("items")
+        return [str(x) for x in v if str(x) in BK.KEYS] if isinstance(v, list) else None
+
+    def repo_paths():
+        v = body.get("repo_paths") or {}
+        return {str(k): str(x) for k, x in v.items() if x} if isinstance(v, dict) else {}
+    try:
+        if what == "backup_folder":
+            path = BK.pick("folder") if body.get("pick") else str(body.get("path") or "")
+            return {"folder": BK.set_folder(path) if path else BK.default_folder(), "cancelled": not path}
+        if what == "backup_start":
+            sess = [str(x) for x in body.get("sessions") or [] if isinstance(x, str)]
+            tabs = body.get("tabs") if isinstance(body.get("tabs"), dict) else None
+            return {"job": BK.start("backup", BK.make, items=items() or [], sessions=sess,
+                                    job_logs=bool(body.get("job_logs")), tabs=tabs)}
+        if what == "restore_pick":
+            return {"path": BK.pick("file", start_in=os.path.dirname(str(body.get("path") or "")) or None)}
+        if what == "restore_preview":
+            return BK.preview(str(body.get("path") or ""), items=items(), repo_paths=repo_paths())
+        if what == "restore_start":
+            ch = body.get("choices") if isinstance(body.get("choices"), dict) else {}
+            return {"job": BK.start("restore", BK.restore, path=str(body.get("path") or ""), items=items(),
+                                    choices={str(k): ("take" if v == "take" else "keep") for k, v in ch.items()},
+                                    repo_paths=repo_paths())}
+    except (BK.Invalid, BK.Damaged) as e:
+        raise S.Invalid(str(e)) from None
+    raise S.Invalid("unknown action")
+
+
 def save(what, body):
     if what.startswith("desktop_"):  # local desktop actions; external writes still belong to their own confirmations
         from . import desktop as D
@@ -733,6 +773,8 @@ def save(what, body):
         return S.save_claude_md(body.get("text"))
     if what == "ollama_pull":
         return S.pull_model(body.get("name"))
+    if what.startswith(("backup_", "restore_")):
+        return backup_action(what, body)
     if what == "storage_cleanup":
         return S.cleanup(body.get("ids"))
     if what == "rule":
