@@ -74,7 +74,8 @@ class Sandbox(unittest.TestCase):
         os.makedirs(os.path.join(self.home, ".claude"))
         os.makedirs(self.bin)
         for name, body in [("claude", FAKE_CLAUDE)] + [(t, "#!/bin/sh\nexit 0\n") for t in
-                                                       ("uv", "gh", "code-review-graph", "graphify", "git-lfs-x")]:
+                                                       ("uv", "gh", "terminal-notifier", "code-review-graph",
+                                                        "graphify", "git-lfs-x")]:
             p = os.path.join(self.bin, name)
             with open(p, "w") as f:
                 f.write(body)
@@ -190,7 +191,8 @@ class SetupFlowTest(Sandbox):
         os.makedirs(os.path.join(self.home, ".claude", "skills", "ship"))
         steps = SU.plan(["core"])
         self.assertEqual([s["id"] for s in steps], ["files", "shim", "marketplace"])
-        self.assertTrue(self.quiet(SU.apply, steps)["ok"])
+        r = self.quiet(SU.apply, steps)
+        self.assertTrue(r["ok"], r)  # which step failed, and why
         self.assertTrue(os.path.isfile(os.path.join(self.lfg_home, "plugin", "bin", "lfg")))
         self.assertEqual({k: v for k, v in self.settings().items() if k != "extraKnownMarketplaces"}, mine)
         self.assertIn("ship", SU.scan()["skill_collisions"])
@@ -261,7 +263,8 @@ class SetupFlowTest(Sandbox):
         def no_launchctl(cmd, *a, **kw):  # never touch this machine's real login agents
             return subprocess.CompletedProcess(cmd, 0, "", "") if cmd[0] == "launchctl" else real_run(cmd, *a, **kw)
         with mock.patch.object(C, "run", side_effect=no_launchctl):
-            self.assertTrue(self.quiet(SU.apply, SU.plan(["core"], legacy=True))["ok"])
+            r = self.quiet(SU.apply, SU.plan(["core"], legacy=True))
+        self.assertTrue(r["ok"], r)
         s = self.settings()
         self.assertEqual(s["permissions"]["deny"], ["Read(./mine)"])
         self.assertEqual(s["enabledPlugins"], {"other@x": True})

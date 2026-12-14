@@ -36,6 +36,25 @@ A local web page at http://127.0.0.1:7777 that shows what LFG is doing in your r
 
 The project picker shows each repo's folder name. The branch picker marks the checked-out branch and filters Home, Runs and Checks by the branch each run recorded (`run.json` `branch`). Graphs stay one per repo and follow the checked-out branch.
 
+## From upstream LFG (1.4.4)
+
+These came in with Varun's releases 0.4.0 to 1.4.4, alongside this fork's own pages:
+
+| Page or part | What it does |
+|---|---|
+| Overview | Every repo, branch, worktree, PR and session in one place. PRs open under PR reviews, sessions in Studio |
+| Editor | Browse, edit and search the repo's files, like VS Code: tabs, ⌘F find (file, folder, project), back and forward through cursor history, per-file undo of what a session changed, and review-style comments on lines that you can ask Claude about. `lfg .` in a terminal opens a repo or file here |
+| Conflicts | Resolve merge, rebase and cherry-pick conflicts part by part, or check two branches against each other and apply the merge without touching uncommitted work |
+| Brain | The knowledge you share with a team: export and import as a `.lfgbrain` file (only items marked shareable; personal items and anything that looks like a secret stay out), grouped by who sent them. See `docs/team-brain.md` |
+| Work | Issue, branch, worktree, PR, sessions and checks grouped by what you're shipping (under More by default) |
+| Terminal | A terminal docked at the bottom of every page (the button top right); it follows the repo picked top left |
+| Command palette | ⌘K: every page, recent sessions, work items and actions. ⌘1 to ⌘9 open the first nine pages of your sidebar |
+| Sidebar | Drag pages to reorder, drag into **More** (or right-click) to hide. Open PR review tabs and Studio tabs each show about eight rows and scroll on their own; the whole sidebar scrolls too. Help and the version sit in its footer |
+| Model pickers | Every model picker lists all current models grouped by family, with ✓ on the ones known to work on your account; **Check which models work** asks Claude Code about each |
+| Studio side chats | Sessions started from the Editor's line comments show as side chats, not in the main list |
+
+LFG Desktop (the macOS app, `docs/desktop.md`) is upstream's; this fork doesn't build or test it. Updates stay this fork's own (the banner with Keep, Later and Skip), not upstream's update sheet.
+
 ## Editing and safety
 
 - **Read-only unless unlocked.** `lfg ui` opens the browser with the local edit key in the URL fragment. The key is a 0600 file in `~/.lfg/ui/`, never printed, and the guard keeps agents away from it. `lfg ui --unlock` re-opens a running dashboard unlocked.

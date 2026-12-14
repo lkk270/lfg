@@ -1639,11 +1639,34 @@ def cmd_vendor(a):
     return 0
 
 
+def cmd_open_path(path):
+    """Open a repo (or one file in it) in LFG's Editor, like `code .`: LFG Desktop if it's installed, else the
+    browser dashboard (started if it isn't running)."""
+    from . import dash
+    from . import open_request as OR
+    path = os.path.realpath(path)
+    where = path if os.path.isdir(path) else os.path.dirname(path)
+    root = C.repo_root(where)
+    if not root:
+        C.die("%s isn't in a git repo." % path, 1)
+    rid = C.repo_id(root)
+    if rid not in dash.repo_ids():
+        C.die("LFG isn't on in %s yet. Run `lfg enable` there first." % root, 1)
+    rel = os.path.relpath(path, os.path.realpath(root)) if os.path.isfile(path) else ""
+    OR.write(rid, rel)
+    how = OR.bring_forward()
+    print("Opening %s%s in LFG %s." % (os.path.basename(root), (" · " + rel) if rel else "", how))
+    if how == "dashboard (starting it)":
+        return main(["ui"])
+    return 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="lfg", description="LFG: an engineering pipeline for Claude Code. Start with "
                                 "`lfg setup`, then `lfg enable` in a repo.")
     sp = p.add_subparsers(dest="cmd")
-    sp.add_parser("version")
+    v = sp.add_parser("version")
+    v.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
     su = sp.add_parser("setup", help="install or update LFG: shows the plan first, changes nothing until you agree")
     su.add_argument("--packs", help="comma list of extra packs: security,shipcheck,pentest,knowledge,linear,headroom")
     su.add_argument("--here", action="store_true", help="also turn LFG on in the current repo")
@@ -1782,6 +1805,11 @@ def main(argv=None):
     u.add_argument("--no-open", action="store_true", help="don't open the browser (Settings stay locked)")
     u.add_argument("--unlock", action="store_true", help="open the running dashboard with editing unlocked")
     u.add_argument("--browser", help="with --unlock: which browser app, e.g. \"Google Chrome\" (default: your default)")
+    u.add_argument("--desktop", action="store_true", help=argparse.SUPPRESS)
+    dk = sp.add_parser("desktop", help="LFG Desktop, the macOS app: install the latest release, open it, "
+                                       "or see its status")
+    dk.add_argument("action", choices=["status", "install", "open"], nargs="?", default="status")
+    dk.add_argument("--yes", action="store_true", help="install without asking")
     cm = sp.add_parser("claudemd", help="show ~/.claude/CLAUDE.md, or remove the block older LFG versions added")
     cm.add_argument("action", choices=["show", "remove-legacy"])
     fb = sp.add_parser("feedback")
@@ -1932,12 +1960,19 @@ def main(argv=None):
     st.add_argument("--json", action="store_true")
     h = sp.add_parser("hook")
     h.add_argument("event")
+    args = sys.argv[1:] if argv is None else list(argv)
+    if len(args) == 1 and args[0] not in sp.choices and not args[0].startswith("-") and os.path.exists(args[0]):
+        return cmd_open_path(args[0])  # `lfg .`, `lfg <folder>`, `lfg <file>`: open it in LFG's Editor
     a = p.parse_args(argv)
     if a.cmd is None:
         p.print_help()
         return 2
     if a.cmd == "version":
-        print("lfg %s (MIT, by %s)" % (C.VERSION, C.AUTHOR))
+        if getattr(a, "json", False):
+            from . import desktop as D
+            _print({"version": C.VERSION, "desktop_api": D.API_VERSION, "lfg": C.lfg_bin()})
+        else:
+            print("lfg %s (MIT, by %s)" % (C.VERSION, C.AUTHOR))
         return 0
     if a.cmd == "hook":
         from . import hooks
@@ -1951,8 +1986,43 @@ def main(argv=None):
             if ui.open_editor(port, a.browser):
                 return 0
             C.die("couldn't open %s" % (a.browser or "the browser"), 1)
-        ui.serve(port, open_browser=not a.no_open)
+        if a.desktop:
+            C.fix_path(login_shell=True)  # started by LFG Desktop from Finder: use the PATH Terminal would have
+        token = os.environ.get("LFG_DESKTOP_TOKEN", "") if a.desktop else ""
+        if a.desktop and not token:
+            C.die("LFG_DESKTOP_TOKEN is required for the desktop engine", 2)
+        ui.serve(port, open_browser=not a.no_open and not a.desktop, desktop_token=token)
         return 0
+    if a.cmd == "desktop":
+        from . import desktop_install as DI
+        try:
+            if a.action == "open":
+                DI.open_app()
+                return 0
+            o = DI.offer(fresh=True)
+            rel, have = o.get("release") or {}, o.get("installed_version") or ""
+            if a.action == "status":
+                where = "%s (%s)" % (o["path"], have or "unknown version") if o.get("installed") else "no"
+                print("Installed: %s" % where)
+                print("Latest release: %s" % (rel.get("version") or "none yet"))
+                return 0
+            if not rel:
+                C.die("There is no LFG Desktop release yet.", 1)
+            if have and have == rel["version"]:
+                print("LFG Desktop %s is already installed at %s" % (have, o["path"]))
+                return 0
+            if not a.yes:
+                ans = input("Download LFG Desktop %s (%.0f MB) from GitHub and install it in Applications? [y/N] "
+                            % (rel["version"], (rel.get("size") or 0) / 1e6)).strip().lower()
+                if ans not in ("y", "yes"):
+                    return 1
+            j = DI.install(confirmed=True, wait=True)
+            if j["status"] != "done":
+                C.die("Not installed: %s" % j.get("error"), 1)
+            print("Installed LFG Desktop %s at %s. Open it with `lfg desktop open`." % (rel["version"], j["path"]))
+            return 0
+        except DI.Invalid as e:
+            C.die(str(e), 1)
     if a.cmd == "claudemd":
         from . import settings as S
         if a.action == "show":

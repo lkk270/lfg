@@ -1,0 +1,22 @@
+{
+  "changelog": {
+    "Added": [
+      "Everything from upstream LFG 0.4.0 to 1.4.4: Overview, the Editor (and lfg . to open a repo or file in it), Conflicts, Brain export and import, Work, a docked terminal, the command palette (⌘K) and ⌘1 to ⌘9 for sidebar pages",
+      "Model pickers list every current model by family, mark the ones that work on your account, and can check them all"
+    ],
+    "Changed": [
+      "The sidebar can be reordered by dragging and pages hidden under More; open PR review and Studio tabs show about eight rows each and scroll on their own",
+      "Review notifications and Overview links open the PR under PR reviews"
+    ],
+    "Fixed": [
+      "Resolving conflicts no longer stops with \"different files than the check\" when git's rerere is on",
+      "An open session shows the same title as the Studio list after a /rename in the terminal"
+    ]
+  },
+  "whats_new": [
+    {
+      "title": "Varun's new LFG, merged in",
+      "text": "Upstream's Overview, Editor, Conflicts, Brain, docked terminal and command palette (⌘K) are here, alongside your Studio, PR reviews, Preferences and Usage. Drag sidebar pages to reorder them, or into More to hide them."
+    }
+  ]
+}

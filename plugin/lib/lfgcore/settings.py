@@ -55,7 +55,6 @@ class Invalid(ValueError):
 
 # ---------------------------------------------------------------- config.json
 
-MODELS = ("haiku", "sonnet", "opus")
 LOOPBACK_URL = re.compile(r"^http://(127\.0\.0\.1|localhost)(:\d{1,5})?/?$")
 # (dotted key, label, type, help, extra). Types: str, int (min, max), bool, choice (options), list, url.
 FIELDS = [
@@ -106,9 +105,8 @@ FIELDS = [
      "Either way the text also stays on your clipboard.", ("paste", "type")),
     ("dictate.cleanup", "Dictate: clean up with Claude", "bool", "Removes filler words and fixes punctuation. Sends "
      "the text (never audio) to Claude. On by default; off keeps everything on this Mac.", None),
-] + [("models.%s" % a, "Model: %s" % a, "choice",
-       "Always Sonnet: the written summary never runs on Opus." if a == "briefing" else "",
-       ("sonnet",) if a == "briefing" else MODELS) for a in C.DEFAULT_CONFIG["models"]]
+] + [("models.%s" % a, "Model: %s" % a, "choice", "Always Sonnet: the written summary never runs on Opus.", ("sonnet",))
+     if a == "briefing" else ("models.%s" % a, "Model: %s" % a, "model", "", None) for a in C.DEFAULT_CONFIG["models"]]
 
 
 def _get(d, dotted):
@@ -147,6 +145,8 @@ def _coerce(field, raw):
     v = str(raw if raw is not None else "").strip()
     if len(v) > 200 or "\n" in v:
         raise Invalid("%s is too long" % label)
+    if typ == "model" and not re.match(r"^[A-Za-z0-9._:-]+(\[[0-9a-z]+\])?$", v):
+        raise Invalid("%s: pick a model from the list" % label)
     if typ == "choice" and v not in extra:
         raise Invalid("%s must be one of %s" % (label, ", ".join(extra)))
     if typ == "slug" and v and not re.match(r"^[a-z0-9][a-z0-9-]{0,63}$", v):

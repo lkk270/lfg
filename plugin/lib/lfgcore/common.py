@@ -11,6 +11,42 @@ import threading
 AUTHOR = "Varun Singh"
 
 HOME = os.path.expanduser("~")
+
+
+# ---------------------------------------------------------------- PATH for apps started from Finder
+# LFG Desktop is opened from Finder or the Dock, which give it macOS's bare PATH (/usr/bin:/bin:...), without
+# Homebrew or anything your shell adds, so `gh`, `node`, `uv`... looked "not installed". Add the usual tool
+# folders that exist; in LFG Desktop, also ask your login shell for its PATH once (what Terminal would see).
+TOOL_DIRS = ("/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "/usr/local/sbin",
+             os.path.join(HOME, ".local", "bin"), os.path.join(HOME, ".cargo", "bin"), os.path.join(HOME, "bin"))
+
+
+def _login_shell_path(timeout=4):
+    import subprocess
+    shell = os.environ.get("SHELL") or "/bin/zsh"
+    if not os.path.isabs(shell) or not os.access(shell, os.X_OK):
+        return ""
+    try:
+        cp = subprocess.run([shell, "-ilc", 'printf "__LFG_PATH__%s" "$PATH"'], capture_output=True, text=True,
+                            timeout=timeout, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    out = cp.stdout or ""
+    return out.rsplit("__LFG_PATH__", 1)[1].strip() if "__LFG_PATH__" in out else ""
+
+
+def fix_path(login_shell=False):
+    """Put the user's tool folders on PATH (idempotent). Returns the PATH in use."""
+    parts = [x for x in os.environ.get("PATH", "").split(os.pathsep) if x]
+    extra = _login_shell_path().split(os.pathsep) if login_shell else []
+    for d in list(extra) + [d for d in TOOL_DIRS if os.path.isdir(d)]:
+        if d and d not in parts:
+            parts.append(d)
+    os.environ["PATH"] = os.pathsep.join(parts)
+    return os.environ["PATH"]
+
+
+fix_path(login_shell=False)  # cheap: only folders that exist
 LFG_HOME = os.environ.get("LFG_HOME") or os.path.join(HOME, ".lfg")
 # The plugin this code runs from (plugin/lib/lfgcore -> plugin) and the folder around it, which holds docs/ and
 # CONTRACT.md: the source checkout, or ~/.lfg after install.
@@ -353,6 +389,13 @@ def scratch_dir(root, run):
     return ensure_dir(lfg_path("runs", repo_id(root), os.path.basename(run)))
 
 
+def pr_page(repo, n):
+    """The dashboard's page for a pull request (PR reviews): `repo` is its GitHub owner/name, or the PR's URL."""
+    m = re.search(r"github\.com/([^/]+/[^/]+)/pull/", str(repo or ""))
+    slug = m.group(1) if m else str(repo or "").strip("/")
+    return "#prs/%s/%s" % (slug, n) if slug.count("/") == 1 and n else "#prs"
+
+
 def git_branch(root):
     """The checked-out branch, `detached@<sha>` on a detached HEAD, or "" outside git."""
     if not root:
@@ -547,3 +590,21 @@ def emit(obj, as_json, human):
         print(json.dumps(obj, separators=(",", ":"), default=str))
     else:
         human(obj)
+
+
+# ---------------------------------------------------------------- outbound HTTP with credentials
+
+class _NoRedirect(__import__("urllib.request").request.HTTPRedirectHandler):
+    """urllib follows redirects and keeps the Authorization header, even to another host or from https to http.
+    Calls that carry a token never follow one: a redirect is answered as the error it is."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def open_authed(req, timeout=25):
+    """urlopen for requests that carry credentials: https only, no redirects."""
+    import urllib.parse
+    import urllib.request
+    if urllib.parse.urlsplit(req.full_url).scheme != "https":
+        raise ValueError("credentials are only sent over https")
+    return urllib.request.build_opener(_NoRedirect).open(req, timeout=timeout)

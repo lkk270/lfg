@@ -72,7 +72,8 @@ class CodeBlockCopyTest(unittest.TestCase):
 
     def test_every_code_block_has_its_own_copy(self):
         js = read("app.js")
-        self.assertIn("i++; out += codeBlock(buf); continue;", js)
+        self.assertIn(": codeBlock(buf);", js)  # every fenced block, a diagram's source too
+        self.assertIn("${codeBlock(buf)}</div>", js)
         self.assertIn("const FENCE = /^\\s{0,3}(```|~~~)/;", js)
         b = self.block()
         self.assertIn('data-code-copy title="Copy this block"', b)

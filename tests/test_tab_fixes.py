@@ -44,10 +44,10 @@ class PerTabSettingsTest(unittest.TestCase):
         head = ("const local = store(); const localStorage = local;\nfunction openTab(session) {\n"
                 "  const sessionStorage = session || store();\n  const document = { documentElement: { dataset: {} } };\n"
                 "  const apFavicon = () => {};\n"
-                "  const h = new Function('localStorage', 'sessionStorage', 'document', 'matchMedia', 'apFavicon', "
+                "  const h = new Function('localStorage', 'sessionStorage', 'document', 'matchMedia', 'apFavicon', 'window', "
                 + src + " + '\\napApply();\\nreturn { apRead, apSet, apApply, tabPrefGet, tabPrefSet, tabPrefClear };');\n"
                 "  return { session: sessionStorage, doc: document, ...h(local, sessionStorage, document, matchMedia, "
-                "apFavicon) };\n}\n")
+                "apFavicon, {}) };\n}\n")  # window: a plain browser tab, not LFG Desktop
         return run(head + body)
 
     def test_the_tab_that_sets_a_colour_keeps_it_across_a_reload(self):
@@ -119,9 +119,9 @@ console.log(JSON.stringify({ a: openTab(a.session).apRead().accent, fresh: openT
     def test_a_browser_that_refuses_storage_still_works(self):
         out = run("""
 const bad = { getItem() { throw new Error("no"); }, setItem() { throw new Error("no"); }, removeItem() { throw new Error("no"); } };
-const h = new Function('localStorage', 'sessionStorage', 'document', 'matchMedia', 'apFavicon',
+const h = new Function('localStorage', 'sessionStorage', 'document', 'matchMedia', 'apFavicon', 'window',
   %s + '\\nreturn { apRead, apSet };');
-const t = h(bad, bad, { documentElement: { dataset: {} } }, matchMedia, () => {});
+const t = h(bad, bad, { documentElement: { dataset: {} } }, matchMedia, () => {}, {});
 t.apSet("accent", "blue");
 console.log(JSON.stringify({ accent: t.apRead().accent }));
 """ % json.dumps(self.SRC()))
