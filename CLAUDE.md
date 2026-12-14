@@ -41,6 +41,12 @@ Minor version for features (0.4.0 → 0.5.0), patch for fixes only (0.4.0 → 0.
 - One logical change per PR, on its own branch in its own worktree (`lfg worktree new <branch> --from origin/main`).
 - Never merge one open PR's branch into another: after a squash merge it shows as a conflict on the same lines.
   Branch from `origin/main`, and update a PR from `origin/main` only.
+- A PR that brings in Varun's upstream changes (`git merge upstream/main`) must be merged on GitHub with **Create a
+  merge commit**, never Squash or Rebase: git knows his commits are in only through the merge, and without it the
+  update banner keeps listing them and the next upstream merge conflicts on all of them again. Say so in the PR's
+  title (end it with "(merge commit, don't squash)") and as the first line of its body, and tell Lee when you hand it
+  over. If one gets squashed anyway, fix it with a PR holding only `git merge -s ours upstream/main` (no file
+  changes), merged with a merge commit. Every other PR can be squashed.
 - Before opening one: `python3 -m unittest discover -s tests`, `uvx ruff check plugin/lib plugin/bin/lfg tests`,
   `plugin/bin/lfg doctor --selftest`, and `node --check plugin/lib/lfgcore/ui_assets/app.js` when the dashboard
   changed. Say in the PR what was not checked (e.g. the page in a browser).
