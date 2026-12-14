@@ -1086,6 +1086,114 @@ def cmd_prefs(a):
     return 0
 
 
+BACKUP_KEYS = ("reviews", "graphs", "repos", "studio", "settings", "usage", "todos", "notifications", "sessions")
+
+
+def _backup_items(a, default):
+    items = [x.strip() for x in a.only.split(",")] if a.only else list(default)
+    bad = [x for x in items + [x.strip() for x in (a.without or "").split(",") if x.strip()] if x not in BACKUP_KEYS]
+    if bad:
+        C.die("Unknown item(s): %s. Items: %s" % (", ".join(bad), ", ".join(BACKUP_KEYS)), 2)
+    drop = {x.strip() for x in (a.without or "").split(",") if x.strip()}
+    return [x for x in items if x not in drop]
+
+
+def _mb(n):
+    return "%.1f MB" % ((n or 0) / 1048576.0)
+
+
+def cmd_backup(a):
+    from . import backup as BK
+    items = _backup_items(a, [k for k in BACKUP_KEYS if k != "sessions"])
+    say = None if a.json else (lambda step, frac=None: sys.stderr.write("  %s\n" % step))
+    try:
+        sess = [s["id"] for s in BK.session_choices()] if a.all_sessions else a.session
+        res = BK.make(items=items, sessions=sess, dest_dir=a.to, job_logs=a.job_logs, progress=say)
+    except (BK.Invalid, RuntimeError, OSError) as e:
+        C.die(str(e), 1)
+    if a.json:
+        print(json.dumps(res, indent=2))
+        return 0
+    print("Backed up to %s (%s)" % (res["path"], _mb(res["bytes"])))
+    for k in BACKUP_KEYS:
+        if k in res["items"]:
+            it = res["items"][k]
+            print("  %-14s %6s  %s" % (k, it.get("count") if it.get("count") is not None else "", _mb(it["bytes"])))
+    print("  Open Studio tabs aren't included: only the dashboard's Back up can read them.")
+    for m in res["masked"]:
+        print("  Masked a secret-looking value (%s) in %s" % (", ".join(m["kinds"]), m["file"]))
+    for m in res["left_out"]:
+        print("  Left out %s: %s" % (m["file"], m["why"]))
+    for n in res["notes"]:
+        print("  " + n)
+    return 0
+
+
+def cmd_restore(a):
+    from . import backup as BK
+    repo_paths = {}
+    for r in a.repo:
+        if "=" not in r:
+            C.die("--repo takes ID=PATH", 2)
+        k, v = r.split("=", 1)
+        repo_paths[k.strip()] = v.strip()
+    items = _backup_items(a, BACKUP_KEYS) if (a.only or a.without) else None
+    try:
+        pv = BK.preview(a.file, items=items, repo_paths=repo_paths)
+    except BK.Damaged as e:
+        C.die(str(e), 1)
+    if a.preview:
+        if a.json:
+            print(json.dumps(pv, indent=2))
+            return 0
+        _print_preview(pv)
+        return 0
+    choices, on_clash = {}, a.on_clash
+    clashes = [c for it in pv["items"] for c in it["clashes"]]
+    if on_clash == "ask":
+        if not clashes:
+            on_clash = "keep"
+        elif sys.stdin.isatty() and not a.json:
+            _print_preview(pv)
+            for c in clashes:
+                ans = input("Clash in %s, %s\n  here: %s\n  backup: %s\n  [k]eep mine / [t]ake the backup's? "
+                            % (c["what"], c["where"], c["mine"], c["theirs"])).strip().lower()
+                choices[c["id"]] = "take" if ans.startswith("t") else "keep"
+            on_clash = "keep"
+        else:
+            C.die("%d clash(es) between this Mac and the backup: run in a terminal to answer them, or pass "
+                  "--on-clash keep|take (`lfg restore %s --preview` lists them)." % (len(clashes), a.file), 2)
+    res = BK.restore(a.file, items=items, choices=choices, repo_paths=repo_paths, on_clash=on_clash)
+    res.pop("tabs", None)
+    if a.json:
+        print(json.dumps(res, indent=2))
+        return 0
+    print("Restored: %d written, %d already here, %d clash(es) kept as they were, %d taken from the backup."
+          % (res["written"], res["same"], res["kept"], res["took"]))
+    for w in res["waiting"]:
+        print("  Not restored yet: %s (%s)" % (w["what"], w["why"]))
+    for f in res["failed"]:
+        print("  Failed: %s (%s)" % (f["what"], f["why"]))
+    if any(w["item"] in ("repos", "sessions") for w in res["waiting"]):
+        print("  Clone those repos, then run this again, or pass --repo ID=PATH.")
+    for r in res["turn_on"]:
+        print("  LFG was on in %s: `lfg enable %s` turns it on here." % (r["name"], r["path"]))
+    return 0
+
+
+def _print_preview(pv):
+    print("Backup made %s on LFG %s (from %s)" % (pv["made"], pv["lfg_version"], pv["home"]))
+    for it in pv["items"]:
+        line = "  %-48s %4d to add, %4d already here" % (it["label"], it["add"], it["same"])
+        if it["clashes"]:
+            line += ", %d clash(es)" % len(it["clashes"])
+        if it["waiting"]:
+            line += ", %d waiting" % len(it["waiting"])
+        print(line)
+    for r in pv["repos"]:
+        print("  repo %-30s %s" % (r["name"] + " (" + r["id"] + ")", r["found"] or "NOT FOUND: " + r["why"]))
+
+
 def cmd_checklist(a):
     from . import checklist as CK
     sid = a.session or os.environ.get("LFG_SESSION_ID") or ""
@@ -1857,6 +1965,25 @@ def main(argv=None):
     pf.add_argument("value", nargs="?", help="set: on/off, or one of the choices")
     pf.add_argument("--session", help="one session (its id from lfg sessions); default: the defaults")
     pf.add_argument("--by-user", action="store_true", help="allow loosening (your own terminal only)")
+    bk = sp.add_parser("backup", help="save LFG's data on this Mac into one zip (Settings → Backup and restore)")
+    bk.add_argument("--to", help="folder for the zip (default: the one picked in Settings, else ~/Downloads)")
+    bk.add_argument("--only", help="comma list of items: " + ",".join(BACKUP_KEYS))
+    bk.add_argument("--without", help="comma list of items to leave out")
+    bk.add_argument("--session", action="append", default=[], help="a Claude Code session id to add (repeatable)")
+    bk.add_argument("--all-sessions", action="store_true", help="every Claude Code session on this Mac")
+    bk.add_argument("--job-logs", action="store_true", help="also the PR reviews' raw job logs (large)")
+    bk.add_argument("--json", action="store_true")
+    rs = sp.add_parser("restore", help="restore an LFG backup: merges, never deletes; --preview changes nothing")
+    rs.add_argument("file")
+    rs.add_argument("--preview", action="store_true", help="only say what would change")
+    rs.add_argument("--only", help="comma list of items")
+    rs.add_argument("--without", help="comma list of items to leave out")
+    rs.add_argument("--repo", action="append", default=[], metavar="ID=PATH",
+                    help="where a repo the backup names is on this Mac (repeatable)")
+    rs.add_argument("--on-clash", choices=["ask", "keep", "take"], default="ask",
+                    help="what to do when this Mac and the backup differ: ask (in a terminal), keep mine, take the "
+                         "backup's")
+    rs.add_argument("--json", action="store_true")
     ck = sp.add_parser("checklist", help="the pinned checklist of a Studio session (Claude ticks items off)")
     ck.add_argument("action", choices=["set", "add", "done", "undo", "edit", "rm", "show"],
                     help="set: replace the list with the items given; done/undo/rm: item numbers or ids")
@@ -2075,6 +2202,7 @@ def main(argv=None):
             "plugins": cmd_plugins,
             "corrections": cmd_corrections,
             "checklist": cmd_checklist,
+            "backup": cmd_backup, "restore": cmd_restore,
             "vendor": cmd_vendor,
             "omnigraph": cmd_omnigraph, "sonar": cmd_sonar,
             "headroom": cmd_headroom,

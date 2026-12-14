@@ -1492,6 +1492,7 @@ function wireSettings(root) {
   if ($("#mylib-box", root)) loadMyLibrary();
   if ($("#ollama-box", root)) loadOllama();
   if ($("#storage-box", root)) loadStorage();
+  if ($("#bk-box", root)) loadBackup();
   if ($("#tools-box", root)) loadTools();
   if ($("#int-box", root)) loadIntegrations();
   if ($("#plg-box", root)) loadPlugins();
@@ -5095,13 +5096,193 @@ async function loadHeadroom() {
   wireICharts(box);
 }
 
+// ------------------------------------------------------------------ settings: backup and restore (backup.py)
+/* One zip on this Mac with LFG's data; restore merges it in, showing what it would change first. The server does the
+   work in the background (backup_start / restore_start) and the page asks how it is going (backup_job / restore_job).
+   Open tabs live in this browser, so the page sends them with a backup and puts them back after a restore. */
+const BK = { sel: null, sessions: new Set(), q: "", logs: false, pv: null, path: "", repoPaths: {}, choices: {},
+  items: null, busy: false };
+const mbOf = b => b == null ? "" : b < 1048576 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1048576).toFixed(1)} MB`;
+function settingsBackup() {
+  return '<div id="bk-box"><div class="loading">Reading what LFG keeps…</div></div>';
+}
+const BK_GUIDE = `<div class="set-section"><h4>Moving to a new Mac?</h4><ol class="bk-steps">
+  <li><b>Back up here</b> with the button below, and copy the zip to the new Mac (AirDrop, a USB drive, or a folder you sync).</li>
+  <li><b>Install LFG</b> on the new Mac, the same way you installed it here.</li>
+  <li><b>Clone your repos</b> on the new Mac. Any folder works: LFG finds each one by its GitHub remote, not its path.</li>
+  <li><b>Sign in</b> to Claude Code and GitHub (<code>gh auth login</code>), and turn on Knowledge in Integrations if you used dev-graph or second-brain.</li>
+  <li><b>Restore</b>: open this page there and press <b>Restore from a backup…</b>. You see what it would change before anything is written.</li></ol></div>`;
+async function loadBackup() {
+  const box = $("#bk-box");
+  if (!box) return;
+  const d = await api("backup_plan");
+  BK.plan = d;
+  if (!BK.sel) BK.sel = new Set(d.items.map(i => i.key));
+  drawBackup(box);
+  if ((d.job || {}).running) pollJob("backup");
+}
+function bkSessionRows() {
+  const q = BK.q.trim().toLowerCase();
+  const all = BK.plan.sessions || [];
+  const hit = q ? all.filter(s => [s.title, s.repo, s.branch, s.ticket, s.group, ...(s.labels || [])].join(" ").toLowerCase().includes(q)) : all;
+  return { hit, shown: hit.slice(0, 300) };
+}
+function drawBackup(box) {
+  const un = state.settings.unlocked, dis = un ? "" : "disabled", d = BK.plan;
+  const item = i => {
+    const note = [i.count != null ? n(i.count) : "", mbOf(i.bytes), i.note && i.key !== "reviews" ? i.note : ""].filter(Boolean).join(" · ");
+    const extra = i.key === "reviews" ? `<label class="row bk-sub"><input type="checkbox" id="bk-logs" ${BK.logs ? "checked" : ""} ${dis}> Also the raw job logs <span class="muted small">(${mbOf(i.job_logs_bytes)}; left out by default)</span></label>`
+      : i.key === "studio" ? '<div class="muted small bk-sub">Open tabs come from this browser.</div>'
+      : i.key === "graphs" ? '<div class="muted small bk-sub">Saved as data, so a newer Omnigraph can read it. Never the server logs.</div>' : "";
+    return `<li><label class="row"><input type="checkbox" data-bk-item="${esc(i.key)}" ${BK.sel.has(i.key) ? "checked" : ""} ${dis}> <b>${esc(i.label)}</b> <span class="muted small">${esc(note)}</span></label>${extra}</li>`;
+  };
+  const { hit, shown } = bkSessionRows();
+  const srow = s => `<li><label class="row"><input type="checkbox" data-bk-sess="${esc(s.id)}" ${BK.sessions.has(s.id) ? "checked" : ""} ${dis}>
+    <span class="grow"><span class="title">${esc(s.title || "Untitled session")}</span><span class="meta"> · ${esc(s.repo || "outside a repo")}${s.branch ? " · " + esc(s.branch) : ""}${s.background ? " · background" : ""} · ${ago(s.updated)} · ${mbOf(+s.bytes)}</span></span></label></li>`;
+  morph(box, `${BK_GUIDE}
+    <div class="set-section"><h4>Back up</h4>
+      <p class="muted">One zip file on this Mac. Nothing is uploaded anywhere. Tokens, keys, passwords and credentials are never included, and neither are SonarQube, Dictate, Headroom or the plugin itself: every file is checked, and a value that looks like a secret is replaced with <code>[secret removed]</code>.</p>
+      <ul class="list bk-items">${d.items.map(item).join("")}</ul>
+      <details class="mt" id="bk-sess" data-keep="open"><summary><b>Claude Code sessions</b> <span class="muted small" id="bk-sess-n">${BK.sessions.size ? plural(BK.sessions.size, "session") + " picked" : "none picked"}</span></summary>
+        <p class="muted small">Each session you tick brings its transcript and its Studio extras (name, group, labels, notes, checklist).</p>
+        <div class="row"><input type="search" id="bk-q" placeholder="Search by name, repo, branch, ticket, group or label" value="${esc(BK.q)}" class="grow">
+          <button class="btn small" id="bk-all" ${dis}>Tick the ${n(hit.length)} shown</button><button class="btn small ghost" id="bk-none" ${dis}>Clear</button></div>
+        <ul class="list bk-sessions" data-fill>${shown.map(srow).join("")}${hit.length > shown.length ? `<li class="muted small">${n(hit.length - shown.length)} more: search to narrow the list.</li>` : ""}</ul></details>
+      <p class="mt">Saves to <code id="bk-folder">${esc(d.folder)}</code> <button class="btn small ghost" id="bk-change" ${dis}>Change…</button></p>
+      <div class="set-actions"><button class="btn primary" id="bk-go" ${dis}>Back up…</button><span class="save-msg" id="bk-msg"></span></div>
+      <div id="bk-job" data-fill></div></div>
+    <div class="set-section"><h4>Restore</h4>
+      <p class="muted">Adds what the backup has and this Mac doesn't. Nothing here is deleted; when both have something different, you choose. Restoring the same file again changes nothing more.</p>
+      <div class="set-actions"><button class="btn" id="rs-pick" ${dis}>Restore from a backup…</button>
+        <input type="text" id="rs-path" class="grow" placeholder="…or type the path of the zip" value="${esc(BK.path)}" ${dis}><button class="btn small" id="rs-look" ${dis}>Look inside</button><span class="save-msg" id="rs-msg"></span></div>
+      <div id="rs-pv" data-fill>${BK.pv ? restorePreview() : ""}</div><div id="rs-job" data-fill></div></div>`);
+  wireBackup(box);
+}
+function wireBackup(box) {
+  $$("[data-bk-item]", box).forEach(c => c.onchange = () => { c.checked ? BK.sel.add(c.dataset.bkItem) : BK.sel.delete(c.dataset.bkItem); });
+  const logs = $("#bk-logs", box);
+  if (logs) logs.onchange = () => (BK.logs = logs.checked);
+  const sessN = () => { const el = $("#bk-sess-n", box); if (el) el.textContent = BK.sessions.size ? plural(BK.sessions.size, "session") + " picked" : "none picked"; };
+  $$("[data-bk-sess]", box).forEach(c => c.onchange = () => { c.checked ? BK.sessions.add(c.dataset.bkSess) : BK.sessions.delete(c.dataset.bkSess); sessN(); });
+  const q = $("#bk-q", box);
+  if (q && once(q, "bk")) q.addEventListener("input", () => { BK.q = q.value; drawBackup(box); const el = $("#bk-q", box); el.focus(); el.setSelectionRange(el.value.length, el.value.length); });
+  $("#bk-all", box).onclick = () => { bkSessionRows().hit.forEach(s => BK.sessions.add(s.id)); drawBackup(box); };
+  $("#bk-none", box).onclick = () => { BK.sessions.clear(); drawBackup(box); };
+  $("#bk-change", box).onclick = async () => {
+    const r = await save("backup_folder", { pick: true });
+    if (r.ok && !r.cancelled) { BK.plan.folder = r.folder; $("#bk-folder", box).textContent = r.folder; }
+    else if (!r.ok) saidMsg($("#bk-msg", box), r);
+  };
+  $("#bk-go", box).onclick = async () => {
+    const items = [...BK.sel];
+    if (!items.length && !BK.sessions.size) return saidMsg($("#bk-msg", box), { ok: false, why: "Tick at least one thing to back up." });
+    const tabs = BK.sel.has("studio") ? { prs: tabsAll("prs"), studio: tabsAll("studio") } : null;
+    const r = await save("backup_start", { items, sessions: [...BK.sessions], job_logs: BK.logs, tabs });
+    if (!r.ok) return saidMsg($("#bk-msg", box), r);
+    pollJob("backup");
+  };
+  const look = async path => {
+    BK.path = path; BK.choices = {}; BK.repoPaths = {};
+    await previewRestore();
+  };
+  $("#rs-pick", box).onclick = async () => {
+    const r = await save("restore_pick", { path: BK.path });
+    if (!r.ok) return saidMsg($("#rs-msg", box), r);
+    if (r.path) { $("#rs-path", box).value = r.path; look(r.path); }
+  };
+  $("#rs-look", box).onclick = () => { const p = $("#rs-path", box).value.trim(); if (p) look(p); };
+  wireRestore(box);
+}
+async function previewRestore() {
+  const box = $("#bk-box"), msg = $("#rs-msg");
+  if (msg) { msg.className = "save-msg"; msg.textContent = "Reading the backup…"; }
+  const r = await save("restore_preview", { path: BK.path, repo_paths: BK.repoPaths });
+  if (!r.ok) { BK.pv = null; if (msg) saidMsg(msg, r); if (box) morph($("#rs-pv", box), ""); return; }
+  if (msg) msg.textContent = "";
+  BK.pv = r;
+  if (!BK.items) BK.items = new Set(r.items.map(i => i.key));
+  r.items.forEach(i => { if (!BK.items.has(i.key) && BK.items.size === 0) BK.items.add(i.key); });
+  morph($("#rs-pv", box), restorePreview());
+  wireRestore(box);
+}
+function restorePreview() {
+  const p = BK.pv, un = state.settings.unlocked, dis = un ? "" : "disabled";
+  const line = i => {
+    const bits = [i.add ? `${n(i.add)} to add` : "nothing new", i.same ? `${n(i.same)} already here` : "",
+      i.clashes.length ? `<b>${plural(i.clashes.length, "clash")}</b>` : "", i.waiting.length ? `${n(i.waiting.length)} waiting` : ""].filter(Boolean).join(" · ");
+    const clashes = i.clashes.length ? `<ul class="list bk-clash">${i.clashes.slice(0, 200).map(c => `<li><div class="grow"><div class="title">${esc(c.what)}${c.where && c.where !== "(whole file)" ? ` <span class="muted small">${esc(c.where)}</span>` : ""}</div>
+      <div class="meta">Here: ${esc(c.mine)}</div><div class="meta">In the backup: ${esc(c.theirs)}</div></div>
+      <select data-rs-choice="${esc(c.id)}" ${dis}><option value="keep" ${BK.choices[c.id] !== "take" ? "selected" : ""}>Keep mine</option><option value="take" ${BK.choices[c.id] === "take" ? "selected" : ""}>Use the backup's</option></select></li>`).join("")}</ul>` : "";
+    const waits = i.waiting.length ? `<ul class="muted small">${i.waiting.slice(0, 20).map(w => `<li>${esc(w.what)}: ${esc(w.why)}</li>`).join("")}</ul>` : "";
+    return `<li><label class="row"><input type="checkbox" data-rs-item="${esc(i.key)}" ${BK.items.has(i.key) ? "checked" : ""} ${dis}> <b>${esc(i.label)}</b> <span class="muted small">${bits}</span></label>${clashes}${waits}</li>`;
+  };
+  const missing = p.repos.filter(r => !r.found);
+  const repos = p.repos.length ? `<div class="mt"><b>Repos</b> <span class="muted small">found by their GitHub remote or LFG repo id, not their path</span>
+    <ul class="list">${p.repos.map(r => `<li>${dot(r.found ? "ok" : "warn")}<div class="grow"><div class="title">${esc(r.name)}</div><div class="meta">${r.found ? "Here at " + esc(r.found) : esc(r.why)}${r.remote ? " · " + esc(r.remote) : ""}</div></div>
+      ${r.found ? "" : `<input type="text" data-rs-repo="${esc(r.id)}" placeholder="Where is it on this Mac?" value="${esc(BK.repoPaths[r.id] || "")}" ${dis}>`}</li>`).join("")}</ul>
+    ${missing.length ? `<div class="set-actions"><button class="btn small" id="rs-again" ${dis}>Look again</button><span class="muted small">Clone the missing ones, or type where they are, then look again. Their LFG folders and sessions wait until then.</span></div>` : ""}</div>` : "";
+  return `<div class="box mt"><p>Backup made ${esc((p.made || "").slice(0, 16).replace("T", " "))} on LFG ${esc(p.lfg_version || "?")}${p.masked ? ` · ${plural(p.masked, "file")} had a secret-looking value removed` : ""}</p>
+    <ul class="list bk-items">${p.items.map(line).join("")}</ul>${repos}
+    ${p.notes.length ? `<p class="muted small">${p.notes.map(esc).join("<br>")}</p>` : ""}
+    <div class="set-actions"><button class="btn primary" id="rs-go" ${dis}>Restore</button><span class="save-msg" id="rs-go-msg"></span></div></div>`;
+}
+function wireRestore(box) {
+  $$("[data-rs-item]", box).forEach(c => c.onchange = () => { c.checked ? BK.items.add(c.dataset.rsItem) : BK.items.delete(c.dataset.rsItem); });
+  $$("[data-rs-choice]", box).forEach(s => s.onchange = () => (BK.choices[s.dataset.rsChoice] = s.value));
+  $$("[data-rs-repo]", box).forEach(i => i.oninput = () => (BK.repoPaths[i.dataset.rsRepo] = i.value.trim()));
+  const again = $("#rs-again", box);
+  if (again) again.onclick = () => previewRestore();
+  const go = $("#rs-go", box);
+  if (go) go.onclick = async () => {
+    if (!BK.items.size) return saidMsg($("#rs-go-msg", box), { ok: false, why: "Tick at least one thing to restore." });
+    const r = await save("restore_start", { path: BK.path, items: [...BK.items], choices: BK.choices, repo_paths: BK.repoPaths });
+    if (!r.ok) return saidMsg($("#rs-go-msg", box), r);
+    pollJob("restore");
+  };
+}
+function mergeTabs(tabs) {
+  let added = 0;
+  ["prs", "studio"].forEach(kind => {
+    const mine = tabsAll(kind), have = new Set(mine.map(t => tabKey(kind, t)));
+    const add = (tabs[kind] || []).filter(t => t && tabKey(kind, t) && !have.has(tabKey(kind, t)));
+    if (add.length) { tabsSave(kind, [...mine, ...add]); tabsRedraw(kind); added += add.length; }
+  });
+  return added;
+}
+async function pollJob(kind) {
+  const box = $("#bk-box");
+  if (!box) return;
+  const el = $(kind === "backup" ? "#bk-job" : "#rs-job", box);
+  const j = await api(kind + "_job");
+  if (j.running) {
+    morph(el, `<p class="muted">${dot("in")}${kind === "backup" ? "Backing up" : "Restoring"}: ${esc(j.step || "")}…</p>`);
+    return pageTimer("bk-" + kind, 1200, () => pollJob(kind));
+  }
+  if (j.error) return morph(el, `<div class="callout bad">${esc(j.error)}</div>`);
+  const r = j.result;
+  if (!r) return morph(el, "");
+  if (kind === "backup") {
+    morph(el, `<div class="callout ok">${dot("ok")}Saved <code>${esc(r.path)}</code> (${mbOf(r.bytes)}).
+      ${r.masked.length ? `<div class="small">A secret-looking value was replaced in ${plural(r.masked.length, "file")}: ${r.masked.slice(0, 8).map(m => esc(m.file)).join(", ")}${r.masked.length > 8 ? "…" : ""}</div>` : ""}
+      ${r.left_out.length ? `<div class="small">Left out: ${r.left_out.slice(0, 8).map(m => esc(m.file + " (" + m.why + ")")).join(", ")}</div>` : ""}
+      ${r.notes.length ? `<div class="small">${r.notes.map(esc).join("<br>")}</div>` : ""}</div>`);
+    return;
+  }
+  if (j.tabs_done !== true && r.tabs && BK.items && BK.items.has("studio")) { r.tabs_added = mergeTabs(r.tabs); j.tabs_done = true; }
+  morph(el, `<div class="callout ok">${dot("ok")}Restored: ${plural(r.written, "change")} written, ${n(r.same)} already here${r.took ? `, ${n(r.took)} taken from the backup` : ""}${r.kept ? `, ${plural(r.kept, "clash")} kept as they were` : ""}${r.tabs_added ? `, ${plural(r.tabs_added, "tab")} reopened` : ""}.
+    ${(r.failed || []).length ? `<div class="small">Failed: ${r.failed.map(f => esc(f.what) + " (" + esc(f.why) + ")").join("; ")}</div>` : ""}
+    ${r.waiting.length ? `<div class="small">Waiting: ${r.waiting.slice(0, 12).map(w => esc(w.what) + " (" + esc(w.why) + ")").join("; ")}${r.waiting.length > 12 ? "…" : ""}. Fix that, then restore the same file again.</div>` : ""}
+    ${r.turn_on.length ? `<div class="small">LFG was on in these repos on the other Mac: ${r.turn_on.map(t => `${esc(t.name)} <button class="btn small" data-cc="repo_on" data-root="${esc(t.path)}">Turn on</button>`).join(" ")}</div>` : ""}</div>`);
+  $$("[data-cc=repo_on]", el).forEach(b => b.onclick = async () => { b.disabled = true; const x = await save("repo_on", { root: b.dataset.root }); b.textContent = x.ok ? "On" : "Failed"; });
+}
+
 PAGES.settings = async arg => {
   if (arg) { try { sessionStorage.setItem("lfg.tab.settings", String(arg).split("/")[0]); } catch (e) { /* ignore */ } }
   const [cfg, sk, cm, unlocked] = await Promise.all([api("settings"), api("skills"), api("claudemd"), isUnlocked()]);
   state.settings = { cfg, sk, cm, unlocked };
   return `${head("Settings", unlocked ? "Changes are checked, refused if they look like a password or key, and backed up." : "")}
     ${unlocked ? "" : lockedNote("make changes")}
-    <div class="section">${tabs("settings", [["claudecode", "Claude Code", null, settingsClaudeCode], ["general", "General", null, settingsGeneral], ["tools", "Connections", null, settingsTools], ["storage", "Disk space", null, settingsStorage], ["rules", "Rules", null, settingsRules], ["claudemd", "Your instructions", null, settingsClaude], ["appearance", "Appearance", null, settingsAppearance]])}</div>`;
+    <div class="section">${tabs("settings", [["claudecode", "Claude Code", null, settingsClaudeCode], ["general", "General", null, settingsGeneral], ["tools", "Connections", null, settingsTools], ["storage", "Disk space", null, settingsStorage], ["backup", "Backup and restore", null, settingsBackup], ["rules", "Rules", null, settingsRules], ["claudemd", "Your instructions", null, settingsClaude], ["appearance", "Appearance", null, settingsAppearance]])}</div>`;
 };
 
 // ------------------------------------------------------------------ skills: every skill Claude Code loads, from every source
