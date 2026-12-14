@@ -191,7 +191,8 @@ class SetupFlowTest(Sandbox):
         os.makedirs(os.path.join(self.home, ".claude", "skills", "ship"))
         steps = SU.plan(["core"])
         self.assertEqual([s["id"] for s in steps], ["files", "shim", "marketplace"])
-        self.assertTrue(self.quiet(SU.apply, steps)["ok"])
+        r = self.quiet(SU.apply, steps)
+        self.assertTrue(r["ok"], r)  # which step failed, and why
         self.assertTrue(os.path.isfile(os.path.join(self.lfg_home, "plugin", "bin", "lfg")))
         self.assertEqual({k: v for k, v in self.settings().items() if k != "extraKnownMarketplaces"}, mine)
         self.assertIn("ship", SU.scan()["skill_collisions"])
@@ -262,7 +263,8 @@ class SetupFlowTest(Sandbox):
         def no_launchctl(cmd, *a, **kw):  # never touch this machine's real login agents
             return subprocess.CompletedProcess(cmd, 0, "", "") if cmd[0] == "launchctl" else real_run(cmd, *a, **kw)
         with mock.patch.object(C, "run", side_effect=no_launchctl):
-            self.assertTrue(self.quiet(SU.apply, SU.plan(["core"], legacy=True))["ok"])
+            r = self.quiet(SU.apply, SU.plan(["core"], legacy=True))
+        self.assertTrue(r["ok"], r)
         s = self.settings()
         self.assertEqual(s["permissions"]["deny"], ["Read(./mine)"])
         self.assertEqual(s["enabledPlugins"], {"other@x": True})

@@ -209,6 +209,7 @@ Pages occupied by compressor:             2000.
             with self.assertRaises(D.Invalid):
                 D.memory_action("stop_process", 123, confirmed=True)
 
+    @unittest.skipUnless(sys.platform == "darwin", "process actions are macOS only")
     def test_stop_process_terminates_only_a_confirmed_user_process(self):
         proc = {"pid": 4321, "name": "node", "group": "terminal", "rss": 1}
         with mock.patch.object(D, "_processes", return_value=[proc]), \

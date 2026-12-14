@@ -1803,7 +1803,7 @@ class RunStepsTest(unittest.TestCase):
         def probe(m):
             asked.append(m)
             return {"ok": m != "claude-mythos-5-2", "why": "" if m != "claude-mythos-5-2" else "model not available"}
-        with mock.patch.object(CS, "_probe", probe):
+        with mock.patch.object(CS, "_probe", probe), mock.patch.object(CS.C, "which", lambda n: "/bin/" + n):
             self.assertTrue(CS.check_models()["started"])
             CS._CHECK["thread"].join(30)
         self.assertEqual(sorted(asked), sorted(v for _f, rows in CS.MODEL_CATALOG for v, _l, _n in rows))
@@ -8109,6 +8109,12 @@ class ConflictsTest(unittest.TestCase):
     def setUp(self):
         from lfgcore import conflicts as CF
         self.CF = CF
+        # the merges LFG makes need a git identity; CI machines have none configured
+        ident = {"GIT_%s_%s" % (who, what): v for who in ("AUTHOR", "COMMITTER") for what, v in (("NAME", "t"),
+                                                                                              ("EMAIL", "t@t"))}
+        p = mock.patch.dict("os.environ", ident)
+        p.start()
+        self.addCleanup(p.stop)
         self.root = tempfile.mkdtemp(prefix="lfg-cf-")
         self.git("init", "-q", "-b", "main")
         self.write("app.py", "def total(xs):\n    return sum(xs)\n\nTIMEOUT = 30\n\nNAME = 'a'\n")
@@ -8341,6 +8347,7 @@ class DashboardServerTest(unittest.TestCase):
             seen.append((argv, kw.get("input")))
             return subprocess.CompletedProcess(argv, 1, "", "0:89: execution error: AppleEvent timed out. (-1712)")
         with mock.patch.object(U.sys, "platform", "darwin"), mock.patch.object(U.subprocess, "run", run), \
+                mock.patch.object(U.C, "which", lambda n: "/usr/bin/" + n), \
                 mock.patch.object(U.S, "edit_key", lambda: "KEY"), mock.patch("builtins.print") as out:
             self.assertTrue(U.open_editor(7777))
         argv, script = seen[0]

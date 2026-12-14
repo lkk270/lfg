@@ -716,8 +716,10 @@ def apply_check(rid, pvid, picks):
         raise Invalid("couldn't make a worktree for the merge: %s" % (add.stderr or add.stdout).strip()[-200:])
     try:
         msg = "Merge branch '%s' into %s" % (other, base)
-        _git(wt, *NO_RERERE, "merge", "--no-ff", "--no-commit", shas["other"], timeout=300)
+        m = _git(wt, *NO_RERERE, "merge", "--no-ff", "--no-commit", shas["other"], timeout=300)
         files = unmerged(wt)
+        if not files and m.returncode:  # git refused the merge itself (e.g. no user.name), not a conflict: say why
+            raise Invalid((m.stderr or m.stdout).strip()[-300:] or "git merge failed")
         if sorted(files) != sorted(plan):
             raise Invalid("the merge stopped on different files than the check; check the branches again")
         for f in files:

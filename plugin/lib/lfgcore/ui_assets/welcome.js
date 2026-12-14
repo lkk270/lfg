@@ -175,7 +175,8 @@
       setInterval(appUpdate, 6 * 3600 * 1000);
       return;
     }
-    if (mac) setTimeout(offer, 1200);  // first thing, before tours or promos
+    // This fork doesn't use LFG Desktop: the browser dashboard never offers the app (offer() is kept so upstream's
+    // changes to it still merge cleanly)
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
 })();
