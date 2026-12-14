@@ -5007,6 +5007,7 @@ PAGES.usage = async () => {
   });
   const hrPending = H && H.pending;
   const rangeUsd = days.reduce((a, x) => a + (x.usd || 0), 0), hrUsd = days.reduce((a, x) => a + (x.hr_usd || 0), 0);
+  const since = days[0].day;  // the first day shown; a review's `last` is a day in the same YYYY-MM-DD form
   const revUsd = days.reduce((a, x) => a + (x.review_usd || 0), 0), revs = (d.reviews || []).filter(r => r.last >= since);
   const hrTokens = days.reduce((a, x) => a + (x.hr_saved || 0), 0);
   const t = days.reduce((a, x) => { for (const k of ["input", "output", "cache_read", "cache_write"]) a[k] += x[k] || 0; return a; }, { input: 0, output: 0, cache_read: 0, cache_write: 0 });

@@ -1,0 +1,8 @@
+{
+  "changelog": {
+    "Fixed": [
+      "The Usage page loads again: since 0.11.0 it showed \"Couldn't load this page: since is not defined\"."
+    ]
+  },
+  "whats_new": []
+}
