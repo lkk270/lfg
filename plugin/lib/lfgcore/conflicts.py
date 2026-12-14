@@ -193,7 +193,7 @@ def parts(path, f, st=None):
                 fh.write(txt[k] or "")
             names.append(p)
         cp = subprocess.run(["git", "merge-file", "-p", "--diff3", "-L", "O" + tag, "-L", "B" + tag, "-L", "T" + tag]
-                            + names, capture_output=True, timeout=60)
+                            + names, capture_output=True, timeout=60, cwd=d)  # outside any repo: plain files
     merged = cp.stdout.decode("utf-8")
     out, cur, k, line, tline = [], None, 0, 1, 1
     same, buf = [], {"ours": [], "base": [], "theirs": []}
